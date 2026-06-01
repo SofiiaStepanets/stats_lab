@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Статистичний аналіз</title>
+</head>
+<body>
+<h2 class="sr-only">Інтерактивний статистичний аналіз: перевірка нормальності, довірчі інтервали та лінійна регресія</h2>
+
+<style>
+  :root { --pad: 1.25rem; }
+  .tabs { display: flex; gap: 0; border-bottom: 0.5px solid var(--color-border-tertiary); margin-bottom: 1.5rem; }
+  .tab { padding: 8px 18px; font-size: 13px; cursor: pointer; border: none; background: none;
+    color: var(--color-text-secondary); border-bottom: 2px solid transparent; margin-bottom: -0.5px; }
+  .tab.active { color: var(--color-text-primary); border-bottom: 2px solid var(--color-text-primary); font-weight: 500; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 1.25rem; }
+  .mcard { background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 12px 14px; }
+  .mcard .lbl { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
+  .mcard .val { font-size: 20px; font-weight: 500; }
+  .ci-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+  .ci-bar { flex: 1; height: 28px; background: var(--color-background-secondary); border-radius: 4px; position: relative; overflow: visible; }
+  .ci-fill { position: absolute; height: 100%; border-radius: 4px; top: 0; }
+  .ci-label { min-width: 110px; color: var(--color-text-secondary); }
+  .ci-val { min-width: 150px; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-primary); font-size: 12px; }
+  .slider-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+  .slider-row label { min-width: 160px; color: var(--color-text-secondary); }
+  .slider-row input[type=range] { flex: 1; }
+  .slider-row span { min-width: 36px; font-weight: 500; text-align: right; }
+  table.reg { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.reg th { font-weight: 500; font-size: 12px; color: var(--color-text-secondary); text-align: left; padding: 6px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  table.reg td { padding: 6px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 500; }
+  .badge-ok { background: var(--color-background-success); color: var(--color-text-success); }
+  .badge-fail { background: var(--color-background-danger); color: var(--color-text-danger); }
+  .formula { font-family: var(--font-mono); font-size: 12px; background: var(--color-background-secondary); padding: 8px 12px; border-radius: var(--border-radius-md); margin: 8px 0; }
+  .section-title { font-size: 13px; font-weight: 500; color: var(--color-text-secondary); margin: 1rem 0 0.5rem; text-transform: uppercase; letter-spacing: 0.06em; }
+</style>
+
+<div style="padding: 1rem 0 0;">
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('t1')">Нормальність</button>
+  <button class="tab" onclick="showTab('t2')">Довірчі інтервали</button>
+  <button class="tab" onclick="showTab('t3')">Регресія МНК</button>
+</div>
+
+<div id="t1" class="panel active">
+  <div class="slider-row">
+    <label>Обсяг вибірки n</label>
+    <input type="range" id="sln" min="20" max="200" step="10" value="50" oninput="generate()">
+    <span id="sln_v">50</span>
+  </div>
+  <div class="slider-row">
+    <label>Справжнє μ</label>
+    <input type="range" id="slm" min="-5" max="5" step="0.5" value="2" oninput="generate()">
+    <span id="slm_v">2.0</span>
+  </div>
+  <div class="slider-row">
+    <label>Справжнє σ</label>
+    <input type="range" id="sls" min="0.5" max="4" step="0.5" value="1.5" oninput="generate()">
+    <span id="sls_v">1.5</span>
+  </div>
+
+  <div class="grid2" id="stats1"></div>
+
+  <div style="position:relative; width:100%; height:220px; margin-bottom:1rem;">
+    <canvas id="histChart" role="img" aria-label="Гістограма вибірки з кривою нормального розподілу"></canvas>
+  </div>
+
+  <div style="font-size:13px; margin-bottom:0.5rem;">
+    <span class="section-title">Критерій χ² Пірсона</span>
+  </div>
+  <div id="chi2result" style="font-size:13px;"></div>
+</div>
+
+<div id="t2" class="panel">
+  <div class="slider-row">
+    <label>Рівень довіри γ</label>
+    <input type="range" id="slg" min="0.80" max="0.99" step="0.01" value="0.95" oninput="updateCI()">
+    <span id="slg_v">0.95</span>
+  </div>
+
+  <div class="section-title">Довірчий інтервал для μ (σ відома)</div>
+  <div id="ci1" class="ci-row" style="margin-bottom:0"></div>
+  <div class="formula" id="f1"></div>
+
+  <div class="section-title">Довірчий інтервал для μ (σ невідома, t-розподіл)</div>
+  <div id="ci2" class="ci-row" style="margin-bottom:0"></div>
+  <div class="formula" id="f2"></div>
+
+  <div class="section-title">Довірчий інтервал для σ² (χ²-розподіл)</div>
+  <div id="ci3" class="ci-row" style="margin-bottom:0"></div>
+  <div class="formula" id="f3"></div>
+</div>
+
+<div id="t3" class="panel">
+  <div class="slider-row">
+    <label>Кількість регресорів k</label>
+    <input type="range" id="slk" min="1" max="4" step="1" value="2" oninput="runReg()">
+    <span id="slk_v">2</span>
+  </div>
+  <div class="slider-row">
+    <label>Обсяг EE n</label>
+    <input type="range" id="slrn" min="20" max="200" step="10" value="50" oninput="runReg()">
+    <span id="slrn_v">50</span>
+  </div>
+
+  <div class="formula" id="reg_formula"></div>
+
+  <div style="position:relative; width:100%; height:200px; margin-bottom:1rem;">
+    <canvas id="regChart" role="img" aria-label="Графік фактичних vs прогнозованих значень регресії"></canvas>
+  </div>
+
+  <div class="grid2" id="stats3"></div>
+  <div class="section-title">Оцінки коефіцієнтів МНК</div>
+  <table class="reg"><thead><tr><th>Коефіцієнт</th><th>Справжнє</th><th>МНК оцінка</th><th>Похибка</th></tr></thead>
+  <tbody id="reg_table"></tbody></table>
+</div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+let S = [];
+let histChartInst = null, regChartInst = null;
+const trueCoefs = [];
+
+function randn() {
+  let u = 0, v = 0;
+  while(!u) u = Math.random();
+  while(!v) v = Math.random();
+  return Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+}
+
+function mean(a) { return a.reduce((s,x)=>s+x,0)/a.length; }
+function variance(a) { const m=mean(a); return a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1); }
+
+function normPDF(x, m, s) { return Math.exp(-0.5*((x-m)/s)**2)/(s*Math.sqrt(2*Math.PI)); }
+function normCDF(x) {
+  const t=1/(1+0.2316419*Math.abs(x));
+  const p=t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
+  const phi=1-normPDF(x,0,1)*p;
+  return x>=0?phi:1-phi;
+}
+function invNorm(p) {
+  if(p<=0)return -Infinity; if(p>=1)return Infinity;
+  let x=0,lo=-10,hi=10;
+  for(let i=0;i<60;i++){x=(lo+hi)/2;normCDF(x)<p?lo=x:hi=x;}
+  return x;
+}
+
+function tQuantile(p, df) {
+  let lo=0,hi=100,x;
+  for(let i=0;i<60;i++){x=(lo+hi)/2;tCDF(x,df)<p?lo=x:hi=x;}
+  return x;
+}
+function tCDF(t,df) {
+  const x=df/(df+t*t);
+  return 1-0.5*incompleteBeta(x,df/2,0.5);
+}
+function incompleteBeta(x,a,b) {
+  let result=0,step=0.001;
+  for(let t=0;t<x;t+=step) result+=Math.pow(t,a-1)*Math.pow(1-t,b-1)*step;
+  const B=gamma(a)*gamma(b)/gamma(a+b);
+  return result/B;
+}
+function gamma(n) {
+  if(n===0.5)return Math.sqrt(Math.PI);
+  if(n===1)return 1;
+  if(n<1)return gamma(n+1)/n;
+  return (n-1)*gamma(n-1);
+}
+function chi2Quantile(p,df) {
+  let lo=0,hi=200,x;
+  for(let i=0;i<60;i++){x=(lo+hi)/2;chi2CDF(x,df)<p?lo=x:hi=x;}
+  return x;
+}
+function chi2CDF(x,k) {
+  if(x<=0)return 0;
+  let result=0,step=0.05;
+  for(let t=step;t<x;t+=step) result+=Math.pow(t,k/2-1)*Math.exp(-t/2)*step;
+  return result/Math.pow(2,k/2)/gamma(k/2);
+}
+
+function generate() {
+  const n=+document.getElementById('sln').value;
+  const mu=+document.getElementById('slm').value;
+  const sigma=+document.getElementById('sls').value;
+  document.getElementById('sln_v').textContent=n;
+  document.getElementById('slm_v').textContent=mu.toFixed(1);
+  document.getElementById('sls_v').textContent=sigma.toFixed(1);
+  S=Array.from({length:n},()=>mu+sigma*randn());
+  drawHist(mu, sigma);
+  chiSquareTest(mu, sigma);
+  updateCI();
+}
+
+function drawHist(trueMu, trueSigma) {
+  const k=Math.round(1+3.322*Math.log10(S.length));
+  const mn=Math.min(...S), mx=Math.max(...S);
+  const bw=(mx-mn)/k;
+  const bins=Array.from({length:k},(_,i)=>({x0:mn+i*bw,x1:mn+(i+1)*bw,count:0}));
+  S.forEach(v=>{let i=Math.min(k-1,Math.floor((v-mn)/bw));bins[i].count++;});
+  const sm=mean(S), ss=Math.sqrt(variance(S));
+  const labels=bins.map(b=>((b.x0+b.x1)/2).toFixed(2));
+  const data=bins.map(b=>b.count/(S.length*bw));
+  const pdfX=[], pdfY=[];
+  for(let x=mn-ss;x<=mx+ss;x+=(mx-mn)/80){pdfX.push(x.toFixed(2));pdfY.push(normPDF(x,sm,ss));}
+  if(histChartInst){histChartInst.destroy();}
+  histChartInst=new Chart(document.getElementById('histChart'),{
+    data:{labels:pdfX,datasets:[
+      {type:'bar',label:'Вибірка',data:bins.map(b=>({x:((b.x0+b.x1)/2).toFixed(2),y:b.count/(S.length*bw)})),
+       backgroundColor:'rgba(83,74,183,0.45)',borderColor:'rgba(83,74,183,0.8)',borderWidth:1,
+       barPercentage:1,categoryPercentage:1},
+      {type:'line',label:'N(x̄,s)',data:pdfX.map((x,i)=>({x,y:pdfY[i]})),
+       borderColor:'#D85A30',borderWidth:2,pointRadius:0,tension:0.4,fill:false}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{x:{type:'linear',ticks:{maxTicksLimit:8,callback:v=>v.toFixed(1)}},y:{title:{display:true,text:'Щільність'}}},
+      plugins:{legend:{display:false}}}
+  });
+
+  const m=mean(S), v=variance(S);
+  document.getElementById('stats1').innerHTML=`
+    <div class="mcard"><div class="lbl">Вибіркове x̄</div><div class="val">${m.toFixed(3)}</div></div>
+    <div class="mcard"><div class="lbl">Вибіркова s</div><div class="val">${Math.sqrt(v).toFixed(3)}</div></div>
+    <div class="mcard"><div class="lbl">Справжнє μ</div><div class="val">${trueMu.toFixed(1)}</div></div>
+    <div class="mcard"><div class="lbl">Справжнє σ</div><div class="val">${trueSigma.toFixed(1)}</div></div>
+  `;
+}
+
+function chiSquareTest(trueMu, trueSigma) {
+  const n=S.length;
+  const m=mean(S), s=Math.sqrt(variance(S));
+  const k=Math.max(4,Math.round(1+3.322*Math.log10(n)));
+  const mn=Math.min(...S), mx=Math.max(...S);
+  const bw=(mx-mn)/k;
+  const observed=Array(k).fill(0);
+  S.forEach(v=>{let i=Math.min(k-1,Math.floor((v-mn)/bw));observed[i]++;});
+  const expected=[];
+  for(let i=0;i<k;i++){
+    const lo=mn+i*bw, hi=mn+(i+1)*bw;
+    expected.push(n*(normCDF((hi-m)/s)-normCDF((lo-m)/s)));
+  }
+  const chi2=observed.reduce((s,o,i)=>s+Math.pow(o-expected[i],2)/Math.max(expected[i],0.001),0);
+  const df=k-3;
+  const crit=chi2Quantile(0.95,df);
+  const ok=chi2<crit;
+  document.getElementById('chi2result').innerHTML=`
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+      <div><span style="color:var(--color-text-secondary);">χ² спостережене: </span><strong>${chi2.toFixed(3)}</strong></div>
+      <div><span style="color:var(--color-text-secondary);">χ²<sub>крит</sub>(df=${df}, α=0.05): </span><strong>${crit.toFixed(3)}</strong></div>
+      <div><span class="badge ${ok?'badge-ok':'badge-fail'}">${ok?'Н₀ не відхиляється ✓':'Н₀ відхиляється ✗'}</span></div>
+    </div>
+    <div style="font-size:12px;color:var(--color-text-secondary);margin-top:6px;">
+      ${ok?'Немає підстав відхилити гіпотезу про нормальний розподіл (рівень значущості 0.05).':'Гіпотезу про нормальний розподіл відхилено (рівень значущості 0.05).'}
+    </div>
+  `;
+}
+
+function updateCI() {
+  if(!S.length) return;
+  const g=+document.getElementById('slg').value;
+  document.getElementById('slg_v').textContent=g.toFixed(2);
+  const n=S.length, m=mean(S), v=variance(S), s=Math.sqrt(v);
+  const trueSigma=+document.getElementById('sls').value;
+  const alpha=1-g;
+  const z=invNorm(1-alpha/2);
+  const t=tQuantile(1-alpha/2, n-1);
+  const chi2lo=chi2Quantile(alpha/2, n-1);
+  const chi2hi=chi2Quantile(1-alpha/2, n-1);
+
+  const ci1lo=m-z*trueSigma/Math.sqrt(n), ci1hi=m+z*trueSigma/Math.sqrt(n);
+  const ci2lo=m-t*s/Math.sqrt(n), ci2hi=m+t*s/Math.sqrt(n);
+  const ci3lo=(n-1)*v/chi2hi, ci3hi=(n-1)*v/chi2lo;
+
+  function ciBar(lo, hi, center, color, id){
+    const w=400,minV=lo-(hi-lo),maxV=hi+(hi-lo);
+    const pct=v=>((v-minV)/(maxV-minV)*100).toFixed(1);
+    return `<div class="ci-label">${id}</div>
+    <div class="ci-bar">
+      <div class="ci-fill" style="left:${pct(lo)}%;width:${(pct(hi)-pct(lo))}%;background:${color};opacity:0.55;"></div>
+      <div style="position:absolute;left:${pct(center)}%;top:0;bottom:0;width:2px;background:${color};transform:translateX(-50%);"></div>
+    </div>
+    <div class="ci-val">[${lo.toFixed(3)}, ${hi.toFixed(3)}]</div>`;
+  }
+
+  document.getElementById('ci1').innerHTML=ciBar(ci1lo,ci1hi,m,'#534AB7','μ (σ відома)');
+  document.getElementById('f1').textContent=`x̄ ± z_{α/2}·σ/√n = ${m.toFixed(3)} ± ${z.toFixed(3)}·${trueSigma}/${Math.sqrt(n).toFixed(2)} = [${ci1lo.toFixed(3)}, ${ci1hi.toFixed(3)}]`;
+
+  document.getElementById('ci2').innerHTML=ciBar(ci2lo,ci2hi,m,'#1D9E75','μ (σ невідома)');
+  document.getElementById('f2').textContent=`x̄ ± t_{α/2,n-1}·s/√n = ${m.toFixed(3)} ± ${t.toFixed(3)}·${s.toFixed(3)}/${Math.sqrt(n).toFixed(2)} = [${ci2lo.toFixed(3)}, ${ci2hi.toFixed(3)}]`;
+
+  document.getElementById('ci3').innerHTML=ciBar(ci3lo,ci3hi,v,'#D85A30','σ²');
+  document.getElementById('f3').textContent=`[(n-1)s²/χ²_{hi}, (n-1)s²/χ²_{lo}] = [${ci3lo.toFixed(3)}, ${ci3hi.toFixed(3)}]`;
+}
+
+function runReg() {
+  const k=+document.getElementById('slk').value;
+  const n=+document.getElementById('slrn').value;
+  document.getElementById('slk_v').textContent=k;
+  document.getElementById('slrn_v').textContent=n;
+
+  trueCoefs.length=0;
+  trueCoefs.push(parseFloat((2+Math.random()*3).toFixed(2)));
+  for(let j=0;j<k;j++) trueCoefs.push(parseFloat((-3+Math.random()*6).toFixed(2)));
+
+  let fStr='y = '+trueCoefs[0].toFixed(2);
+  for(let j=1;j<=k;j++) fStr+=(trueCoefs[j]>=0?' + ':' − ')+Math.abs(trueCoefs[j]).toFixed(2)+'·x'+j;
+  fStr+=' + ε,  ε~N(0,1)';
+  document.getElementById('reg_formula').textContent=fStr;
+
+  const X=[], Y=[];
+  for(let i=0;i<n;i++){
+    const row=[1];
+    let y=trueCoefs[0];
+    for(let j=0;j<k;j++){const xj=-3+Math.random()*6;row.push(xj);y+=trueCoefs[j+1]*xj;}
+    y+=randn();
+    X.push(row);Y.push(y);
+  }
+
+  const betas=ols(X,Y);
+  const yhat=X.map(row=>row.reduce((s,x,j)=>s+x*betas[j],0));
+  const resid=Y.map((y,i)=>y-yhat[i]);
+  const sse=resid.reduce((s,e)=>s+e*e,0);
+  const sst=Y.reduce((s,y)=>s+(y-mean(Y))**2,0);
+  const r2=1-sse/sst;
+
+  if(regChartInst){regChartInst.destroy();}
+  const mn=Math.min(...Y,...yhat), mx=Math.max(...Y,...yhat);
+  regChartInst=new Chart(document.getElementById('regChart'),{
+    data:{datasets:[
+      {type:'scatter',label:'Спостереження',data:Y.map((y,i)=>({x:yhat[i],y})),
+       backgroundColor:'rgba(83,74,183,0.5)',pointRadius:3},
+      {type:'line',label:'Ідеал y=ŷ',data:[{x:mn,y:mn},{x:mx,y:mx}],
+       borderColor:'#D85A30',borderWidth:1.5,pointRadius:0,borderDash:[4,4]}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{x:{title:{display:true,text:'ŷ (прогноз)'}},y:{title:{display:true,text:'y (факт)'}}},
+      plugins:{legend:{display:false}}}
+  });
+
+  document.getElementById('stats3').innerHTML=`
+    <div class="mcard"><div class="lbl">R² (коеф. детермінації)</div><div class="val">${r2.toFixed(4)}</div></div>
+    <div class="mcard"><div class="lbl">SSE (сума квадратів залишків)</div><div class="val">${sse.toFixed(3)}</div></div>
+    <div class="mcard"><div class="lbl">n (обсяг EE)</div><div class="val">${n}</div></div>
+    <div class="mcard"><div class="lbl">k (регресорів)</div><div class="val">${k}</div></div>
+  `;
+
+  let rows='';
+  for(let j=0;j<=k;j++){
+    const label=j===0?'β₀ (вільний член)':'β'+j+' (x'+j+')';
+    const err=((betas[j]-trueCoefs[j])/trueCoefs[j]*100);
+    rows+=`<tr>
+      <td>${label}</td>
+      <td>${trueCoefs[j].toFixed(4)}</td>
+      <td>${betas[j].toFixed(4)}</td>
+      <td style="color:${Math.abs(err)<5?'var(--color-text-success)':'var(--color-text-warning)'}">${err.toFixed(2)}%</td>
+    </tr>`;
+  }
+  document.getElementById('reg_table').innerHTML=rows;
+}
+
+function ols(X,Y) {
+  const n=X.length,p=X[0].length;
+  const XtX=Array.from({length:p},()=>Array(p).fill(0));
+  const XtY=Array(p).fill(0);
+  for(let i=0;i<n;i++){
+    for(let a=0;a<p;a++){
+      XtY[a]+=X[i][a]*Y[i];
+      for(let b=0;b<p;b++) XtX[a][b]+=X[i][a]*X[i][b];
+    }
+  }
+  return solveLinear(XtX,XtY);
+}
+
+function solveLinear(A,b) {
+  const n=b.length;
+  const M=A.map((r,i)=>[...r,b[i]]);
+  for(let col=0;col<n;col++){
+    let max=col;
+    for(let row=col+1;row<n;row++) if(Math.abs(M[row][col])>Math.abs(M[max][col])) max=row;
+    [M[col],M[max]]=[M[max],M[col]];
+    for(let row=col+1;row<n;row++){
+      const f=M[row][col]/M[col][col];
+      for(let k=col;k<=n;k++) M[row][k]-=f*M[col][k];
+    }
+  }
+  const x=Array(n).fill(0);
+  for(let i=n-1;i>=0;i--){
+    x[i]=M[i][n];
+    for(let j=i+1;j<n;j++) x[i]-=M[i][j]*x[j];
+    x[i]/=M[i][i];
+  }
+  return x;
+}
+
+function showTab(id) {
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  event.target.classList.add('active');
+  if(id==='t3') runReg();
+}
+
+generate();
+</script>
+</body>
+</html>
